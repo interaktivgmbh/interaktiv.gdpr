@@ -142,6 +142,36 @@ class TestPatchedManageDelObjects(InteraktivGDPRTestCase):
         self.assertIsNotNone(entry)
         self.assertEqual(entry["status"], "pending")
 
+    def test_patched_manage_delObjects__type_not_globally_allowed__moves_to_container(
+        self,
+    ):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        doc_uid = document.UID()
+        fti = self.portal.portal_types["Document"]
+        fti.global_allow = False
+        self.addCleanup(setattr, fti, "global_allow", True)
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # precondition
+        self.assertIn("test-doc", self.portal.objectIds())
+        self.assertNotIn("test-doc", self.container.objectIds())
+
+        # do it
+        patched_manage_delObjects(self.portal, ids=["test-doc"])
+
+        # postcondition
+        self.assertNotIn("test-doc", self.portal.objectIds())
+        self.assertIn("test-doc", self.container.objectIds())
+        entry = DeletionLog.get_entry_by_uid(doc_uid)
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["status"], "pending")
+
     def test_patched_manage_delObjects__feature_disabled__deletes_directly(self):
         # setup
         api.portal.set_registry_record(
