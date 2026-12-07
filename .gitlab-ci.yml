@@ -38,6 +38,9 @@ translations:
 # Main Test Job
 test:
   stage: test
+  variables:
+    # keep every later pip install on the Plone release of requirements.txt
+    PIP_CONSTRAINT: https://dist.plone.org/release/6.1.3/constraints.txt
   before_script:
     - echo "Installing system dependencies..."
     - apt-get update && apt-get install -y --no-install-recommends
