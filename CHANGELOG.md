@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Marked deletion container accepts content types with `global_allow = False` (types only addable in special folders); before, deleting such an object failed with "Disallowed subobject type" and the object stayed in place
+
 ## [2.0.0] - 2026-02-13
 
 ### Breaking Changes
