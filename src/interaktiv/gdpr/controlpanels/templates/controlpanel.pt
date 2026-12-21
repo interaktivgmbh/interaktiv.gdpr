@@ -606,10 +606,46 @@
 
   </div>
 
+  <div id="gdpr-error-messages" hidden="hidden"
+       data-session-expired="Your session has expired or you are not allowed to do this. Please reload the page and log in again."
+       data-unknown-error="An unknown error occurred."
+       data-error-prefix="Error"
+       i18n:attributes="data-session-expired error_session_expired;
+                        data-unknown-error error_unknown;
+                        data-error-prefix error_prefix"></div>
+
   <script>
     var currentUid = null;
     var currentAction = null;
     var pendingCount = ${pending_count};
+
+    function parseResponse(response) {
+      // An expired session can answer with HTML, so keep the status even if there is no JSON
+      return response.json().catch(function () {
+        return {};
+      }).then(function (data) {
+        return { status: response.status, data: data };
+      });
+    }
+
+    function getErrorMessage(result) {
+      var texts = document.getElementById('gdpr-error-messages').dataset;
+
+      if (result && (result.status === 401 || result.status === 403)) {
+        return texts.sessionExpired;
+      }
+      if (result && result.data.error && result.data.error.message) {
+        return result.data.error.message;
+      }
+      if (result && result.data.message) {
+        return result.data.message;
+      }
+      return texts.unknownError;
+    }
+
+    function showAlertError(message) {
+      alert(document.getElementById('gdpr-error-messages').dataset.errorPrefix + ': ' + message);
+    }
 
     function showWithdrawModal(uid, title, path) {
       currentAction = 'withdraw';
@@ -717,11 +753,7 @@
         credentials: 'same-origin',
         body: JSON.stringify(body)
       })
-        .then(function (response) {
-          return response.json().then(function (data) {
-            return { status: response.status, data: data };
-          });
-        })
+        .then(parseResponse)
         .then(function (result) {
           if (result.status === 200) {
             window.location.reload();
@@ -732,12 +764,12 @@
             document.getElementById('toggle-modal').classList.add('active');
             document.getElementById('toggle-modal-backdrop').classList.add('active');
           } else {
-            alert('Error: ' + (result.data.error ? result.data.error.message : 'Unknown error'));
+            showAlertError(getErrorMessage(result));
             window.location.reload();
           }
         })
-        .catch(function (error) {
-          alert('Error: ' + error.message);
+        .catch(function () {
+          showAlertError(getErrorMessage());
           window.location.reload();
         });
     }
@@ -767,11 +799,7 @@
         },
         credentials: 'same-origin'
       })
-        .then(function (response) {
-          return response.json().then(function (data) {
-            return { status: response.status, data: data };
-          });
-        })
+        .then(parseResponse)
         .then(function (result) {
           var messageDiv = document.getElementById('modal-message');
 
@@ -787,14 +815,13 @@
             confirmBtn.disabled = false;
             setButtonProcessing(confirmBtn, false);
           } else {
-            messageDiv.innerHTML = '<div class=\"modal-error\">' +
-                                   (result.data.error ? result.data.error.message : 'Unknown error') + '</div>';
+            messageDiv.innerHTML = '<div class=\"modal-error\">' + getErrorMessage(result) + '</div>';
             confirmBtn.disabled = false;
             setButtonProcessing(confirmBtn, false);
           }
         })
-        .catch(function (error) {
-          document.getElementById('modal-message').innerHTML = '<div class=\"modal-error\">' + error.message + '</div>';
+        .catch(function () {
+          document.getElementById('modal-message').innerHTML = '<div class=\"modal-error\">' + getErrorMessage() + '</div>';
           confirmBtn.disabled = false;
           setButtonProcessing(confirmBtn, false);
         });
@@ -820,11 +847,7 @@
         },
         credentials: 'same-origin'
       })
-        .then(function (response) {
-          return response.json().then(function (data) {
-            return { status: response.status, data: data };
-          });
-        })
+        .then(parseResponse)
         .then(function (result) {
           var messageDiv = document.getElementById('delete-modal-message');
 
@@ -835,15 +858,14 @@
               window.location.href = window.location.pathname + '?tab=deletion';
             }, 2000);
           } else {
-            messageDiv.innerHTML = '<div class=\"modal-error\">' +
-                                   (result.data.error ? result.data.error.message : 'Unknown error') + '</div>';
+            messageDiv.innerHTML = '<div class=\"modal-error\">' + getErrorMessage(result) + '</div>';
             confirmBtn.disabled = false;
             setButtonProcessing(confirmBtn, false);
           }
         })
-        .catch(function (error) {
+        .catch(function () {
           document.getElementById('delete-modal-message').innerHTML = '<div class=\"modal-error\">' +
-                                                                       error.message + '</div>';
+                                                                       getErrorMessage() + '</div>';
           confirmBtn.disabled = false;
           setButtonProcessing(confirmBtn, false);
         });
@@ -943,20 +965,16 @@
         credentials: 'same-origin',
         body: JSON.stringify(body)
       })
-        .then(function (response) {
-          return response.json().then(function (data) {
-            return { status: response.status, data: data };
-          });
-        })
+        .then(parseResponse)
         .then(function (result) {
           if (result.status === 200) {
             window.location.href = window.location.pathname + '?tab=deletion';
           } else {
-            alert('Error: ' + (result.data.error ? result.data.error.message : 'Unknown error'));
+            showAlertError(getErrorMessage(result));
           }
         })
-        .catch(function (error) {
-          alert('Error: ' + error.message);
+        .catch(function () {
+          showAlertError(getErrorMessage());
         });
     }
   </script>

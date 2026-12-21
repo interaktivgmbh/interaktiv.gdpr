@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Control panel shows a German, understandable message instead of the English "Unknown error" when a change fails because the session has expired
+
 ## [2.0.0] - 2026-02-13
 
 ### Breaking Changes

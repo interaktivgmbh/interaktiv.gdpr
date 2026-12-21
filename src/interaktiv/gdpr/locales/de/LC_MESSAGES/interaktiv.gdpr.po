@@ -157,6 +157,21 @@ msgstr "Anzeigetage"
 msgid "display_days_description"
 msgstr "Anzahl der Tage, für die Einträge im Löschprotokoll angezeigt werden."
 
+#. Default: "Error"
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_prefix"
+msgstr "Fehler"
+
+#. Default: "Your session has expired or you are not allowed to do this. Please reload the page and log in again."
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_session_expired"
+msgstr "Ihre Sitzung ist abgelaufen oder Ihnen fehlt die Berechtigung. Bitte laden Sie die Seite neu und melden Sie sich erneut an."
+
+#. Default: "An unknown error occurred."
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_unknown"
+msgstr "Ein unbekannter Fehler ist aufgetreten."
+
 #. Default: "Deletion Log"
 #: ../controlpanels/templates/controlpanel.pt:409
 msgid "feature_deletion_log"

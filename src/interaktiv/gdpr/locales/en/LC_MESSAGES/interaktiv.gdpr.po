@@ -157,6 +157,21 @@ msgstr ""
 msgid "display_days_description"
 msgstr ""
 
+#. Default: "Error"
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_prefix"
+msgstr ""
+
+#. Default: "Your session has expired or you are not allowed to do this. Please reload the page and log in again."
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_session_expired"
+msgstr ""
+
+#. Default: "An unknown error occurred."
+#: ../controlpanels/templates/controlpanel.pt:609
+msgid "error_unknown"
+msgstr ""
+
 #. Default: "Deletion Log"
 #: ../controlpanels/templates/controlpanel.pt:409
 msgid "feature_deletion_log"
