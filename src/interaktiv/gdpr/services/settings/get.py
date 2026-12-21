@@ -1,6 +1,7 @@
 from plone import api
 from plone.restapi.services import Service
 
+from interaktiv.gdpr import trash
 from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
 
@@ -18,8 +19,7 @@ class GDPRSettingsGet(Service):
         except (KeyError, api.exc.InvalidParameterError):
             enabled = True
 
-        # Count pending deletions
-        pending_count = len(DeletionLog.get_entries_by_status("pending"))
+        pending_count = len(trash.get_items())
 
         return {
             "marked_deletion_enabled": enabled,

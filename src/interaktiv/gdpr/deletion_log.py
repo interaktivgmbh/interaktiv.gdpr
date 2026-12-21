@@ -3,8 +3,7 @@ from datetime import datetime, timedelta
 from plone import api
 from plone.dexterity.content import DexterityContent
 
-from interaktiv.gdpr import logger
-from interaktiv.gdpr.config import MARKED_FOR_DELETION_CONTAINER_ID
+from interaktiv.gdpr import logger, trash
 from interaktiv.gdpr.registry.deletion_log import (
     IDeletionLogSchema,
     IGDPRSettingsSchema,
@@ -67,39 +66,23 @@ class DeletionLog:
     def add_entry(
         cls, obj: DexterityContent, status: str = "pending"
     ) -> TDeletionLogEntry | None:
+        return cls.append_entry(trash.build_record(obj, status))
+
+    @classmethod
+    def append_entry(cls, entry: TDeletionLogEntry) -> TDeletionLogEntry | None:
         if not cls.is_deletion_log_enabled():
             logger.debug("Deletion log feature is disabled, skipping log entry")
             return None
 
-        uid = obj.UID()
         log = cls.get_deletion_log()
-        now = datetime.now().isoformat()
-        current_user = api.user.get_current()
-        user_id = current_user.getId() if current_user else "system"
 
-        try:
-            review_state = api.content.get_state(obj)
-        except Exception:
-            review_state = ""
-
-        try:
-            subobject_count = len(obj.objectIds()) if hasattr(obj, "objectIds") else 0
-        except (AttributeError, TypeError):
-            subobject_count = 0
-
-        entry: TDeletionLogEntry = {
-            "uid": uid,
-            "datetime": now,
-            "title": obj.title_or_id(),
-            "portal_type": obj.portal_type,
-            "original_path": "/".join(obj.getPhysicalPath()),
-            "user_id": user_id,
-            "subobject_count": subobject_count,
-            "review_state": review_state,
-            "status": status,
-            "status_changed": now,
-            "status_changed_by": user_id,
-        }
+        if entry["status"] == "pending":
+            # An item is pending only once, so replace a stale entry of the same item
+            log = [
+                e
+                for e in log
+                if not (e["uid"] == entry["uid"] and e["status"] == "pending")
+            ]
 
         log.append(entry)
         cls.set_deletion_log(log)
@@ -117,6 +100,26 @@ class DeletionLog:
         )
 
         return entry
+
+    @classmethod
+    def finish_entry(
+        cls, record: TDeletionLogEntry, status: str
+    ) -> TDeletionLogEntry | None:
+        """Close the pending entry of a trash item, or log it if it has none."""
+        if entry := cls.update_entry_status(record["uid"], status):
+            return entry
+
+        now = datetime.now().isoformat()
+        current_user = api.user.get_current()
+        user_id = current_user.getId() if current_user else "system"
+        return cls.append_entry(
+            {
+                **record,
+                "status": status,
+                "status_changed": now,
+                "status_changed_by": user_id,
+            }
+        )
 
     @classmethod
     def update_entry_status(cls, uid: str, new_status: str) -> TDeletionLogEntry | None:
@@ -171,37 +174,9 @@ class DeletionLog:
         return [entry for entry in log if entry["status"] == status]
 
     @classmethod
-    def get_pending_objects(cls) -> list[DexterityContent]:
-        pending_entries = cls.get_entries_by_status("pending")
-        objects = []
-        for entry in pending_entries:
-            obj = api.content.get(UID=entry["uid"])
-            if obj is not None:
-                objects.append(obj)
-        return objects
-
-    @classmethod
-    def get_expired_pending_entries(cls) -> list[TDeletionLogEntry]:
-        retention_days = cls.get_retention_days()
-        cutoff_date = datetime.now() - timedelta(days=retention_days)
-        pending_entries = cls.get_entries_by_status("pending")
-
-        expired_entries = []
-        for entry in pending_entries:
-            try:
-                entry_date = datetime.fromisoformat(entry.get("datetime", ""))
-                if entry_date < cutoff_date:
-                    expired_entries.append(entry)
-            except (ValueError, TypeError):
-                logger.warning(f"Could not parse datetime for entry {entry.get('uid')}")
-
-        return expired_entries
-
-    @classmethod
     def run_scheduled_deletion(cls) -> int:
-        """Run scheduled deletion for expired pending items. Called by cronjob."""
-        portal = api.portal.get()
-        container = portal.get(MARKED_FOR_DELETION_CONTAINER_ID)
+        """Run scheduled deletion for expired trash items. Called by cronjob."""
+        container = trash.get_container()
 
         if not container:
             logger.warning(
@@ -209,53 +184,35 @@ class DeletionLog:
             )
             return 0
 
-        expired_entries = cls.get_expired_pending_entries()
         retention_days = cls.get_retention_days()
+        expired_items = trash.get_expired_items(retention_days)
 
-        if not expired_entries:
+        if not expired_items:
             logger.debug(
                 f"No expired pending deletions found (retention period: {retention_days} days)"
             )
             return 0
 
         logger.info(
-            f"Found {len(expired_entries)} expired pending deletions (retention period: {retention_days} days)"
+            f"Found {len(expired_items)} expired pending deletions (retention period: {retention_days} days)"
         )
 
         deleted_count = 0
-        for entry in expired_entries:
-            uid = entry["uid"]
-            obj = api.content.get(UID=uid)
-
-            if obj is None:
-                logger.warning(f"Object with UID {uid} not found, marking as deleted")
-                cls.update_entry_status(uid, "deleted")
-                deleted_count += 1
-                continue
-
-            obj_path = "/".join(obj.getPhysicalPath())
-            container_path = "/".join(container.getPhysicalPath())
-
-            if not obj_path.startswith(container_path):
-                logger.warning(f"Object {uid} is not in deletion container, skipping")
-                continue
-
+        for obj in expired_items:
+            record = trash.get_record(obj)
             try:
-                obj_id = obj.getId()
-                container.manage_delObjects([obj_id])
-
-                logger.info(
-                    f"Object permanently deleted:\n"
-                    f"  UID: {uid}\n"
-                    f"  Title: {entry['title']}\n"
-                    f"  Original Path: {entry['original_path']}"
-                )
-
-                cls.update_entry_status(uid, "deleted")
-                deleted_count += 1
-
+                container.manage_delObjects([obj.getId()])
             except Exception as e:
-                logger.error(f"Error deleting object {uid}: {e}")
+                logger.error(f"Error deleting object {record['uid']}: {e}")
+                continue
+
+            logger.info(
+                f"Object permanently deleted:\n"
+                f"  UID: {record['uid']}\n"
+                f"  Title: {record['title']}\n"
+                f"  Original Path: {record['original_path']}"
+            )
+            deleted_count += 1
 
         logger.info(f"Scheduled deletion completed: {deleted_count} items deleted")
 

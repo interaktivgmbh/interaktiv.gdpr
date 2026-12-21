@@ -23,12 +23,16 @@ A comprehensive audit log that tracks all deletion activities on the site:
 
 ### 2. Marked Deletion
 
-Instead of immediately deleting content, this feature allows marking content for deletion and moving it to a dedicated container. This provides:
+Instead of immediately deleting content, this feature moves it to a dedicated container (the trash). The container only exists while the feature is active. It works independently of the deletion log: each trashed item carries its own deletion data, so the trash also works with the log disabled. This provides:
 
 - **Grace period before permanent deletion**: Content is moved to a special container instead of being deleted immediately
 - **Configurable retention period**: Define how many days content remains in the container before automatic permanent deletion (when Cronjob added)
 - **Review and recovery options**: Administrators can review marked items and withdraw deletions to restore content to its original location
 - **Subobject tracking**: Tracks the number of subobjects affected by each deletion
+- **Same rights as a normal deletion**: Everyone who may delete an item can move it to the trash, no right to add content to the trash is needed
+- **All content types**: Content types that are not globally addable can be trashed and restored too
+- **Deleting from the trash**: Deleting an item that is already in the trash removes it permanently
+- **Switching off**: The feature can only be disabled while the trash is empty
 
 ## Installation
 

@@ -12,6 +12,7 @@
     <include package=".contenttypes"/>
     <include package=".controlpanels"/>
     <include package=".services"/>
+    <include package=".upgrades"/>
     <include package=".views"/>
 
     <genericsetup:registerProfile

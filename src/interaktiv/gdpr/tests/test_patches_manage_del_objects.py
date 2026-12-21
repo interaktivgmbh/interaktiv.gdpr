@@ -1,12 +1,14 @@
 import plone.api as api
+from plone.app.testing import TEST_USER_ID, setRoles
+from zExceptions import BadRequest, Unauthorized
 
+from interaktiv.gdpr import trash
 from interaktiv.gdpr.config import (
     MARKED_FOR_DELETION_CONTAINER_ID,
     MARKED_FOR_DELETION_REQUEST_PARAM_NAME,
 )
 from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.patches.manage_del_objects import (
-    get_marked_deletion_container,
     is_feature_enabled,
     patched_manage_delObjects,
     should_move_to_container,
@@ -39,28 +41,6 @@ class TestIsFeatureEnabled(InteraktivGDPRTestCase):
 
         # postcondition
         self.assertFalse(result)
-
-
-class TestGetMarkedDeletionContainer(InteraktivGDPRTestCase):
-    layer = INTERAKTIV_GDPR_INTEGRATION_TESTING
-
-    def test_get_marked_deletion_container__exists(self):
-        # do it
-        result = get_marked_deletion_container()
-
-        # postcondition
-        self.assertIsNotNone(result)
-        self.assertEqual(result.getId(), MARKED_FOR_DELETION_CONTAINER_ID)
-
-    def test_get_marked_deletion_container__not_exists(self):
-        # setup
-        api.content.delete(self.portal[MARKED_FOR_DELETION_CONTAINER_ID])
-
-        # do it
-        result = get_marked_deletion_container()
-
-        # postcondition
-        self.assertIsNone(result)
 
 
 class TestShouldMoveToContainer(InteraktivGDPRTestCase):
@@ -213,3 +193,159 @@ class TestPatchedManageDelObjects(InteraktivGDPRTestCase):
         self.assertNotIn("test-doc-2", self.portal.objectIds())
         self.assertIn("test-doc-1", self.container.objectIds())
         self.assertIn("test-doc-2", self.container.objectIds())
+
+    def test_patched_manage_delObjects__moves_with_record_and_unique_log_entry(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        doc_uid = document.UID()
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        patched_manage_delObjects(self.portal, ids=["test-doc"])
+
+        # postcondition
+        record = trash.get_record(self.container["test-doc"])
+        self.assertEqual(record["uid"], doc_uid)
+        self.assertEqual(record["original_path"], "/plone/test-doc")
+        entries = [e for e in DeletionLog.get_deletion_log() if e["uid"] == doc_uid]
+        self.assertEqual(len(entries), 1)
+
+    def test_patched_manage_delObjects__log_disabled__still_moves_to_trash(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        api.portal.set_registry_record(
+            name="deletion_log_enabled", value=False, interface=IGDPRSettingsSchema
+        )
+        api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        patched_manage_delObjects(self.portal, ids=["test-doc"])
+
+        # postcondition
+        self.assertIn("test-doc", self.container.objectIds())
+        self.assertEqual(len(trash.get_items()), 1)
+        self.assertEqual(DeletionLog.get_deletion_log(), [])
+
+    def test_patched_manage_delObjects__creator_may_delete_into_trash(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        document.manage_permission("Delete objects", roles=["Owner"], acquire=0)
+        document.manage_setLocalRoles(TEST_USER_ID, ["Owner"])
+        setRoles(self.portal, TEST_USER_ID, ["Member"])
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        patched_manage_delObjects(self.portal, ids=["test-doc"])
+
+        # postcondition
+        self.assertNotIn("test-doc", self.portal.objectIds())
+        self.assertIn("test-doc", self.container.objectIds())
+        self.assertEqual(trash.get_items()[0].UID(), document.UID())
+
+    def test_patched_manage_delObjects__without_delete_right__changes_nothing(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        document.manage_permission("Delete objects", roles=["Manager"], acquire=0)
+        setRoles(self.portal, TEST_USER_ID, ["Member"])
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        with self.assertRaises(Unauthorized):
+            patched_manage_delObjects(self.portal, ids=["test-doc"])
+
+        # postcondition
+        self.assertIn("test-doc", self.portal.objectIds())
+        self.assertEqual(trash.get_items(), [])
+        self.assertEqual(DeletionLog.get_deletion_log(), [])
+
+    def test_patched_manage_delObjects__unknown_id__changes_nothing(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        with self.assertRaises(BadRequest):
+            patched_manage_delObjects(self.portal, ids=["does-not-exist"])
+
+        # postcondition
+        self.assertEqual(DeletionLog.get_deletion_log(), [])
+
+    def test_patched_manage_delObjects__inside_trash__deletes_for_good_once(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        doc_uid = document.UID()
+        self.move_to_trash(document)
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        patched_manage_delObjects(self.container, ids=["test-doc"])
+
+        # postcondition
+        self.assertNotIn("test-doc", self.container.objectIds())
+        entries = [e for e in DeletionLog.get_deletion_log() if e["uid"] == doc_uid]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["status"], "deleted")
+
+    def test_patched_manage_delObjects__type_not_globally_addable__moves_to_trash(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        api.content.create(
+            container=self.portal, type="Folder", id="test-folder", title="Folder"
+        )
+        # like Folder in BSBW, which is not globally addable
+        self.portal.portal_types["Folder"].global_allow = False
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+
+        # do it
+        patched_manage_delObjects(self.portal, ids=["test-folder"])
+
+        # postcondition
+        self.assertNotIn("test-folder", self.portal.objectIds())
+        self.assertIn("test-folder", self.container.objectIds())
+        self.assertEqual(len(DeletionLog.get_deletion_log()), 1)
+
+    def test_patched_manage_delObjects__same_id_twice__both_in_trash(self):
+        # setup
+        api.portal.set_registry_record(
+            name="marked_deletion_enabled", value=True, interface=IGDPRSettingsSchema
+        )
+        self.request.set(MARKED_FOR_DELETION_REQUEST_PARAM_NAME, True)
+        for _ in range(2):
+            api.content.create(
+                container=self.portal, type="Document", id="same-id", title="Same"
+            )
+            patched_manage_delObjects(self.portal, ids=["same-id"])
+
+        # postcondition
+        self.assertEqual(len(self.container.objectIds()), 2)
+        self.assertEqual(len(trash.get_items()), 2)
+        self.assertEqual(len(DeletionLog.get_deletion_log()), 2)

@@ -4,8 +4,9 @@ from plone.app.testing import FunctionalTesting, IntegrationTesting
 from plone.testing.zope import WSGI_SERVER_FIXTURE
 from zope.configuration import xmlconfig
 
-from interaktiv.gdpr import create_marked_deletion_container
+from interaktiv.gdpr import create_marked_deletion_container, trash
 from interaktiv.gdpr.config import MARKED_FOR_DELETION_CONTAINER_ID
+from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
 
 
@@ -49,3 +50,9 @@ class InteraktivGDPRTestCase(TestCase):
         api.portal.set_registry_record(
             name="deletion_log_enabled", interface=IGDPRSettingsSchema, value=True
         )
+
+    def move_to_trash(self, obj):
+        record = trash.build_record(obj)
+        trash.move_to_trash(obj, record)
+        DeletionLog.append_entry(record)
+        return record

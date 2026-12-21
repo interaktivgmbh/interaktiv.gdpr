@@ -4,6 +4,7 @@ from plone import api
 from Products.Five.browser import BrowserView
 from Products.Five.browser.pagetemplatefile import ViewPageTemplateFile
 
+from interaktiv.gdpr import trash
 from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema, TDeletionLogEntry
 
@@ -71,7 +72,7 @@ class ControlpanelView(BrowserView):
 
     @staticmethod
     def get_pending_entries() -> list[TDeletionLogEntry]:
-        return DeletionLog.get_entries_by_status("pending")
+        return trash.get_records()
 
     @staticmethod
     def get_deletion_log_for_display() -> list[TDeletionLogEntry]:

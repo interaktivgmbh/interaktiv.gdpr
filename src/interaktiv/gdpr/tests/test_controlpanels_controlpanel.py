@@ -131,7 +131,7 @@ class TestControlpanelView(InteraktivGDPRTestCase):
         document = api.content.create(
             container=self.portal, type="Document", id="test-doc", title="Test Document"
         )
-        DeletionLog.add_entry(document, status="pending")
+        self.move_to_trash(document)
 
         # do it
         result = self.view.get_pending_entries()
@@ -155,11 +155,10 @@ class TestControlpanelView(InteraktivGDPRTestCase):
 
     def test_get_pending_count(self):
         # setup
-        DeletionLog.set_deletion_log([])
         document = api.content.create(
             container=self.portal, type="Document", id="test-doc", title="Test Document"
         )
-        DeletionLog.add_entry(document, status="pending")
+        self.move_to_trash(document)
 
         # do it
         result = self.view.get_pending_count()

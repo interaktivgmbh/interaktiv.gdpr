@@ -1,14 +1,14 @@
 from typing import Any
 
 import plone.protect.interfaces
+import transaction
 from plone import api
 from plone.dexterity.content import DexterityContent
 from plone.restapi.services import Service
 from zope.interface import alsoProvides, implementer
 from zope.publisher.interfaces import IPublishTraverse
 
-from interaktiv.gdpr import _, logger
-from interaktiv.gdpr.deletion_log import DeletionLog
+from interaktiv.gdpr import _, logger, trash
 from interaktiv.gdpr.utils import create_error_response, create_success_response
 
 
@@ -33,20 +33,8 @@ class PermanentDeletion(Service):
                 self.request, 400, "BadRequest", _("UID is required")
             )
 
-        log_entry = DeletionLog.get_pending_entry_by_uid(self.uid)
-        if not log_entry:
-            return create_error_response(
-                self.request,
-                404,
-                "NotFound",
-                _(
-                    "No pending deletion log entry found for UID: ${uid}",
-                    mapping={"uid": self.uid},
-                ),
-            )
-
         obj = api.content.get(UID=self.uid)
-        if not obj:
+        if not obj or not trash.is_trash_item(obj) or not trash.get_record(obj):
             return create_error_response(
                 self.request,
                 404,
@@ -54,11 +42,11 @@ class PermanentDeletion(Service):
                 _("Object with UID ${uid} not found", mapping={"uid": self.uid}),
             )
 
-        title = log_entry["title"]
+        title = trash.get_record(obj)["title"]
+        savepoint = transaction.savepoint()
 
         try:
             api.content.delete(obj=obj, check_linkintegrity=False)
-            DeletionLog.update_entry_status(self.uid, "deleted")
 
             logger.info(
                 f"Permanent deletion successful:\n"
@@ -76,6 +64,7 @@ class PermanentDeletion(Service):
             )
 
         except Exception as e:
+            savepoint.rollback()
             logger.error(f"Error during permanent deletion: {e}")
             return create_error_response(
                 self.request,

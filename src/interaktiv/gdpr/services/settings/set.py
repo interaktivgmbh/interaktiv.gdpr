@@ -8,8 +8,7 @@ from plone.restapi.services import Service
 from zope.interface import alsoProvides
 from zope.publisher.interfaces.browser import IBrowserRequest
 
-from interaktiv.gdpr import create_marked_deletion_container, logger
-from interaktiv.gdpr.deletion_log import DeletionLog
+from interaktiv.gdpr import create_marked_deletion_container, logger, trash
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
 
 
@@ -52,18 +51,17 @@ class GDPRSettingsSet(Service):
 
         new_value = bool(data["marked_deletion_enabled"])
 
-        if not new_value:
-            pending_entries = DeletionLog.get_entries_by_status("pending")
-            if pending_entries:
-                self.request.response.setStatus(409)
-                return {
-                    "error": {
-                        "type": "Conflict",
-                        "message": "Es sind noch ausstehende Löschungen aktiv. "
-                        "Lösen Sie diese auf, um das Feature zu deaktivieren.",
-                        "pending_count": len(pending_entries),
-                    }
+        container = trash.get_container()
+        if not new_value and container is not None and container.objectIds():
+            self.request.response.setStatus(409)
+            return {
+                "error": {
+                    "type": "Conflict",
+                    "message": "Es sind noch ausstehende Löschungen aktiv. "
+                    "Lösen Sie diese auf, um das Feature zu deaktivieren.",
+                    "pending_count": len(container.objectIds()),
                 }
+            }
 
         api.portal.set_registry_record(
             name="marked_deletion_enabled",
@@ -73,6 +71,8 @@ class GDPRSettingsSet(Service):
 
         if new_value:
             create_marked_deletion_container()
+        elif container is not None:
+            api.content.delete(obj=container, check_linkintegrity=False)
 
         logger.info(
             f"GDPR marked deletion feature {'enabled' if new_value else 'disabled'}"

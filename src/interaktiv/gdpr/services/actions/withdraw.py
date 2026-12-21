@@ -1,14 +1,14 @@
 from typing import Any
 
 import plone.protect.interfaces
+import transaction
 from plone import api
 from plone.dexterity.content import DexterityContent
 from plone.restapi.services import Service
 from zope.interface import alsoProvides, implementer
 from zope.publisher.interfaces import IPublishTraverse
 
-from interaktiv.gdpr import _, logger
-from interaktiv.gdpr.config import MARKED_FOR_DELETION_CONTAINER_ID
+from interaktiv.gdpr import _, logger, trash
 from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.registry.deletion_log import TDeletionLogEntry
 from interaktiv.gdpr.utils import create_error_response, create_success_response
@@ -34,26 +34,10 @@ class WithdrawDeletion(Service):
             )
         return None
 
-    def _get_log_entry(self) -> tuple[TDeletionLogEntry | None, dict[str, Any] | None]:
-        log_entry = DeletionLog.get_pending_entry_by_uid(self.uid)
-        if not log_entry:
-            error = create_error_response(
-                self.request,
-                404,
-                "NotFound",
-                _(
-                    "No pending deletion log entry found for UID: ${uid}",
-                    mapping={"uid": self.uid},
-                ),
-            )
-            return None, error
-        return log_entry, None
-
     def _get_deletion_container(
         self,
     ) -> tuple[DexterityContent | None, dict[str, Any] | None]:
-        portal = api.portal.get()
-        container = portal.get(MARKED_FOR_DELETION_CONTAINER_ID)
+        container = trash.get_container()
 
         if not container:
             error = create_error_response(
@@ -67,7 +51,7 @@ class WithdrawDeletion(Service):
 
     def _get_object(self) -> tuple[DexterityContent | None, dict[str, Any] | None]:
         obj = api.content.get(UID=self.uid)
-        if not obj:
+        if not obj or not trash.is_trash_item(obj) or not trash.get_record(obj):
             error = create_error_response(
                 self.request,
                 404,
@@ -144,6 +128,21 @@ class WithdrawDeletion(Service):
             )
         return None
 
+    def _check_may_add(
+        self, target_container: DexterityContent, original_parent_path: str
+    ) -> dict[str, Any] | None:
+        if not api.user.has_permission("Add portal content", obj=target_container):
+            return create_error_response(
+                self.request,
+                401,
+                "Unauthorized",
+                _(
+                    "You are not allowed to restore objects to /${path}",
+                    mapping={"path": original_parent_path},
+                ),
+            )
+        return None
+
     def _move_object(
         self,
         obj: DexterityContent,
@@ -153,15 +152,12 @@ class WithdrawDeletion(Service):
         log_entry: TDeletionLogEntry,
         original_parent_path: str,
     ) -> dict[str, Any]:
+        savepoint = transaction.savepoint()
+
         try:
-            cookie = container.manage_cutObjects([obj.getId()])
-            target_container.manage_pasteObjects(cookie)
-
-            pasted_obj = target_container[obj.getId()]
-            if pasted_obj.getId() != original_id:
-                api.content.rename(obj=pasted_obj, new_id=original_id)
-
-            DeletionLog.update_entry_status(self.uid, "withdrawn")
+            restored = trash.move(obj, target_container, original_id)
+            trash.remove_record(restored)
+            DeletionLog.finish_entry(log_entry, "withdrawn")
 
             logger.info(
                 f"Withdrawal successful:\n"
@@ -181,6 +177,7 @@ class WithdrawDeletion(Service):
             )
 
         except Exception as e:
+            savepoint.rollback()
             logger.error(f"Error during withdrawal: {e}")
             return create_error_response(
                 self.request,
@@ -196,10 +193,6 @@ class WithdrawDeletion(Service):
         if error := self._validate_uid():
             return error
 
-        log_entry, error = self._get_log_entry()
-        if error:
-            return error
-
         container, error = self._get_deletion_container()
         if error:
             return error
@@ -207,6 +200,8 @@ class WithdrawDeletion(Service):
         obj, error = self._get_object()
         if error:
             return error
+
+        log_entry = trash.get_record(obj)
 
         original_path = log_entry.get("original_path", "")
         path_info, error = self._parse_original_path(original_path)
@@ -222,6 +217,9 @@ class WithdrawDeletion(Service):
         if error := self._check_name_conflict(
             target_container, original_id, original_parent_path
         ):
+            return error
+
+        if error := self._check_may_add(target_container, original_parent_path):
             return error
 
         return self._move_object(

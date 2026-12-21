@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- The trash no longer depends on the deletion log: trashed items carry their own deletion data, so trash and log can be switched independently. The marked deletion container only exists while the trash is active
+- Deleting an item that is already in the trash deletes it permanently and logs it once
+
+### Fixed
+- Users who may delete an item can delete it with the trash enabled, also without the right to add content to the trash
+- A failed deletion no longer leaves a phantom entry in the pending deletions, and a deletion is only logged once it happened
+- An item is never pending twice
+- Every content type can be deleted into the trash and restored, also types that are not globally addable or not allowed in the trash container, which were left in place and listed as pending
+- The panel actions only touch items that are in the trash
+
 ## [2.0.0] - 2026-02-13
 
 ### Breaking Changes

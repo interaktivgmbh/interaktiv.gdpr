@@ -52,13 +52,13 @@ class TestPermanentDeletion(InteraktivGDPRTestCase):
     def test_reply__deletes_object_permanently(self):
         # setup
         document = api.content.create(
-            container=self.container,
+            container=self.portal,
             type="Document",
             id="test-doc",
             title="Test Document",
         )
         doc_uid = document.UID()
-        DeletionLog.add_entry(document, status="pending")
+        self.move_to_trash(document)
 
         service = PermanentDeletion(self.portal, self.request)
         service.uid = doc_uid
@@ -77,3 +77,20 @@ class TestPermanentDeletion(InteraktivGDPRTestCase):
         # Check log entry status updated
         entry = DeletionLog.get_entry_by_uid(doc_uid)
         self.assertEqual(entry["status"], "deleted")
+
+    def test_reply__phantom_entry__does_not_delete_live_object(self):
+        # setup
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc", title="Test Document"
+        )
+        DeletionLog.add_entry(document, status="pending")
+        service = PermanentDeletion(self.portal, self.request)
+        service.uid = document.UID()
+
+        # do it
+        result = service.reply()
+
+        # postcondition
+        self.assertEqual(self.request.response.getStatus(), 404)
+        self.assertEqual(result["error"]["type"], "NotFound")
+        self.assertIn("test-doc", self.portal.objectIds())

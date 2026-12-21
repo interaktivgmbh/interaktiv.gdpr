@@ -63,6 +63,10 @@ msgstr ""
 msgid "Name conflict: An object with id \"${id}\" already exists at /${path}"
 msgstr ""
 
+#: ../services/actions/withdraw.py
+msgid "You are not allowed to restore objects to /${path}"
+msgstr ""
+
 #: ../services/actions/permanent_delete.py:40
 #: ../services/actions/withdraw.py:41
 msgid "No pending deletion log entry found for UID: ${uid}"

@@ -2,7 +2,6 @@ import json
 
 import plone.api as api
 
-from interaktiv.gdpr.deletion_log import DeletionLog
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
 from interaktiv.gdpr.services.settings.set import GDPRSettingsSet
 from interaktiv.gdpr.testing import (
@@ -43,7 +42,7 @@ class TestGDPRSettingsSet(InteraktivGDPRTestCase):
         document = api.content.create(
             container=self.portal, type="Document", id="test-doc", title="Test Document"
         )
-        DeletionLog.add_entry(document, status="pending")
+        self.move_to_trash(document)
 
         service = GDPRSettingsSet(self.portal, self.request)
         self.request["BODY"] = json.dumps({"marked_deletion_enabled": False}).encode()
@@ -54,6 +53,30 @@ class TestGDPRSettingsSet(InteraktivGDPRTestCase):
         # postcondition
         self.assertEqual(self.request.response.getStatus(), 409)
         self.assertEqual(result["error"]["type"], "Conflict")
+
+    def test_reply__disable_with_empty_trash__removes_container(self):
+        # setup
+        service = GDPRSettingsSet(self.portal, self.request)
+        self.request["BODY"] = json.dumps({"marked_deletion_enabled": False}).encode()
+
+        # do it
+        result = service.reply()
+
+        # postcondition
+        self.assertFalse(result["marked_deletion_enabled"])
+        self.assertNotIn("marked-for-deletion", self.portal.objectIds())
+
+    def test_reply__enable_deletion_log__does_not_create_container(self):
+        # setup
+        self.portal.manage_delObjects(["marked-for-deletion"])
+        service = GDPRSettingsSet(self.portal, self.request)
+        self.request["BODY"] = json.dumps({"deletion_log_enabled": True}).encode()
+
+        # do it
+        service.reply()
+
+        # postcondition
+        self.assertNotIn("marked-for-deletion", self.portal.objectIds())
 
     def test_reply__sets_retention_days(self):
         # setup

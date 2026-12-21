@@ -4,6 +4,7 @@ import plone.api as api
 from freezegun import freeze_time
 
 from interaktiv.gdpr.deletion_log import DeletionLog
+from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
 from interaktiv.gdpr.testing import (
     INTERAKTIV_GDPR_INTEGRATION_TESTING,
     InteraktivGDPRTestCase,
@@ -204,28 +205,14 @@ class TestDeletionLog(InteraktivGDPRTestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["title"], "Test Document 1")
 
-    def test_get_pending_objects(self):
-        # setup
-        document = api.content.create(
-            container=self.portal, type="Document", id="test-doc", title="Test Document"
-        )
-        DeletionLog.add_entry(document, status="pending")
-
-        # do it
-        result = DeletionLog.get_pending_objects()
-
-        # postcondition
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].UID(), document.UID())
-
-    def test_run_scheduled_deletion__deletes_pending_in_container(self):
+    def test_run_scheduled_deletion__deletes_expired_trash_items(self):
         # setup
         with freeze_time("2000-01-01 12:00:00"):
             document = api.content.create(
-                container=self.container, type="Document", id="test-doc"
+                container=self.portal, type="Document", id="test-doc"
             )
             doc_uid = document.UID()
-            DeletionLog.add_entry(document, status="pending")
+            self.move_to_trash(document)
 
         # precondition
         self.assertIn("test-doc", self.container.objectIds())
@@ -235,24 +222,50 @@ class TestDeletionLog(InteraktivGDPRTestCase):
 
         # postcondition
         self.assertNotIn("test-doc", self.container.objectIds())
-        entry = DeletionLog.get_entry_by_uid(doc_uid)
-        self.assertEqual(entry["status"], "deleted")
+        entries = [e for e in DeletionLog.get_deletion_log() if e["uid"] == doc_uid]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["status"], "deleted")
 
-    def test_run_scheduled_deletion__skips_objects_outside_container(self):
+    def test_run_scheduled_deletion__keeps_items_within_retention(self):
         # setup
         document = api.content.create(
-            container=self.portal, type="Document", id="test-doc", title="Test Document"
+            container=self.portal, type="Document", id="test-doc"
         )
-        doc_uid = document.UID()
-        DeletionLog.add_entry(document, status="pending")
-
-        # precondition
-        self.assertIn("test-doc", self.portal.objectIds())
+        self.move_to_trash(document)
 
         # do it
         DeletionLog.run_scheduled_deletion()
 
         # postcondition
-        self.assertIn("test-doc", self.portal.objectIds())
-        entry = DeletionLog.get_entry_by_uid(doc_uid)
-        self.assertEqual(entry["status"], "pending")
+        self.assertIn("test-doc", self.container.objectIds())
+
+    def test_run_scheduled_deletion__log_disabled__still_deletes(self):
+        # setup
+        api.portal.set_registry_record(
+            name="deletion_log_enabled", interface=IGDPRSettingsSchema, value=False
+        )
+        with freeze_time("2000-01-01 12:00:00"):
+            document = api.content.create(
+                container=self.portal, type="Document", id="test-doc"
+            )
+            self.move_to_trash(document)
+
+        # do it
+        DeletionLog.run_scheduled_deletion()
+
+        # postcondition
+        self.assertNotIn("test-doc", self.container.objectIds())
+        self.assertEqual(DeletionLog.get_deletion_log(), [])
+
+    def test_append_entry__pending_is_unique(self):
+        # setup
+        document = api.content.create(
+            container=self.portal, type="Document", id="test-doc"
+        )
+
+        # do it
+        DeletionLog.add_entry(document, status="pending")
+        DeletionLog.add_entry(document, status="pending")
+
+        # postcondition
+        self.assertEqual(len(DeletionLog.get_deletion_log()), 1)

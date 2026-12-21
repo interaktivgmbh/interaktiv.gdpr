@@ -3,6 +3,7 @@ from typing import Any
 from plone import api
 from zope.i18n import translate
 from zope.interface import Interface
+from zope.interface.interfaces import ComponentLookupError
 from zope.publisher.interfaces.browser import IBrowserRequest
 
 from interaktiv.gdpr.registry.deletion_log import IGDPRSettingsSchema
@@ -13,7 +14,12 @@ def get_registry_setting(
 ) -> Any:
     try:
         return api.portal.get_registry_record(name=name, interface=interface)
-    except (KeyError, api.exc.InvalidParameterError):
+    except (
+        KeyError,
+        api.exc.InvalidParameterError,
+        api.exc.CannotGetPortalError,
+        ComponentLookupError,
+    ):
         return default
 
 
