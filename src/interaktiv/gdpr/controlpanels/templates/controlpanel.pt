@@ -447,10 +447,12 @@
       <!-- Pending Deletions Section -->
       <div class="gdpr-section" tal:condition="feature_enabled">
         <h2 i18n:translate="heading_pending_deletions">Current Deletion Requests (Pending)</h2>
-        <table class="pat-datatables listing table table-striped table-hover"
+        <table id="pending-deletions-table"
+               class="pat-datatables listing table table-striped table-hover"
                data-pat-datatables='{
                   "columnDefs": [{ "orderable": false, "targets": [8] }],
                   "pageLength": 10,
+                  "stateSave": true,
                   "order": [[ 4, "desc" ]],
                   "language": {
                     "url": "${python: view.get_datatables_language_url()}"
@@ -513,9 +515,11 @@
       <div class="gdpr-section" tal:condition="deletion_log_enabled">
         <h2 i18n:translate="heading_deletion_log">Deletion Log</h2>
         <p class="info-text" i18n:translate="info_log_display_days">Shows entries from the last <span i18n:name="days" tal:replace="display_days">90</span> days. Older entries are still stored in the registry.</p>
-        <table class="pat-datatables listing table table-striped table-hover"
+        <table id="deletion-log-table"
+               class="pat-datatables listing table table-striped table-hover"
                data-pat-datatables='{
                   "pageLength": 10,
+                  "stateSave": true,
                   "order": [[ 6, "desc" ]],
                   "language": {
                     "url": "${python: view.get_datatables_language_url()}"

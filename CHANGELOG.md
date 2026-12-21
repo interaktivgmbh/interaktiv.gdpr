@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Control panel tables keep their page size, sorting and search after a reload
+
 ## [2.0.0] - 2026-02-13
 
 ### Breaking Changes
